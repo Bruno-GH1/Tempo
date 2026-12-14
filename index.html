@@ -182,11 +182,13 @@ h1 { color: var(--onsky); font-family: var(--font-display); font-weight: 700; fo
 
 /* daily strip */
 .days { display: flex; flex-direction: column; }
-.day { display: grid; grid-template-columns: 64px minmax(0, 1fr) 32px minmax(48px, 72px) 32px; align-items: center; gap: 8px; padding: 8px 0; flex: 1 1 auto; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.day { display: grid; grid-template-columns: 58px 30px minmax(0, 1fr) 30px minmax(44px, 68px) 30px; align-items: center; gap: 8px; padding: 8px 0; flex: 1 1 auto; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .day:first-child { border-top: 0; }
 .day.past { color: var(--muted); }
 .day.today { font-weight: 600; }
 .day .dname { font-family: var(--font-data); font-size: 0.82rem; }
+.day .dicon { width: 30px; height: 30px; display: block; }
+.day.past .dicon { opacity: 0.55; }
 .day .dcond { min-width: 0; display: flex; flex-direction: column; font-size: 0.85rem; line-height: 1.25; }
 .day .dcond small { color: var(--muted); font-family: var(--font-data); font-size: 0.72rem; }
 .day .lo { text-align: right; color: var(--cool); }
@@ -801,6 +803,7 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
   var CLOUD = '<path d="M7 19h11a4 4 0 0 0 .6-7.95A5.6 5.6 0 0 0 7.9 10.2 4.4 4.4 0 0 0 7 19z" fill="#dfe6ee" stroke="#7f8da0" stroke-width="1.4" stroke-linejoin="round"/>';
   var SUN = '<g stroke="#f5a623" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g><circle cx="12" cy="12" r="5" fill="#ffc83d" stroke="#f5a623" stroke-width="1.4"/>';
   var MOON = '<path d="M15.5 3.5a8.5 8.5 0 1 0 5 14.6 7.2 7.2 0 0 1-5-14.6z" fill="#f3e3a0" stroke="#bda24e" stroke-width="1.4" stroke-linejoin="round"/>';
+  var LIGHT_RAIN = { 51: 1, 53: 1, 56: 1, 61: 1, 80: 1 };   /* drizzle and light showers: two small drops */
   function skyKind(code) {
     if (code === 0) return "clear";
     if (code === 1 || code === 2) return "partly";
@@ -816,7 +819,9 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
     if (k === "partly") return '<g transform="translate(-3 -3) scale(.78)">' + body + "</g>" + '<g transform="translate(1.5 2.5)">' + CLOUD + "</g>";
     var extra = "";
     if (k === "fog") extra = '<g stroke="#7f8da0" stroke-width="1.6" stroke-linecap="round"><path d="M5 21h14M8 23.5h9"/></g>';
-    if (k === "rain") extra = '<g stroke="#2f7fd1" stroke-width="1.8" stroke-linecap="round"><path d="M8.5 21l-1 2.5M12.5 21l-1 2.5M16.5 21l-1 2.5"/></g>';
+    if (k === "rain") extra = LIGHT_RAIN[code]
+      ? '<g stroke="#2f7fd1" stroke-width="1.8" stroke-linecap="round"><path d="M10.5 21l-1 2.2M14.5 21l-1 2.2"/></g>'
+      : '<g stroke="#2f7fd1" stroke-width="1.9" stroke-linecap="round"><path d="M8 21l-1.2 3M12 21l-1.2 3M16 21l-1.2 3"/></g>';
     if (k === "snow") extra = '<g fill="#8ab4e6"><circle cx="8.5" cy="22" r="1.3"/><circle cx="12.5" cy="23" r="1.3"/><circle cx="16.5" cy="22" r="1.3"/></g>';
     if (k === "storm") extra = '<path d="M13 19.5l-3 4h2.6l-1 3 4-4.8h-2.7z" fill="#f5b800" stroke="#c98a00" stroke-width=".8" stroke-linejoin="round"/>';
     return '<g transform="translate(0 -3)">' + CLOUD + extra + "</g>";
@@ -961,6 +966,9 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
     d.time.forEach(function (iso, i) {
       var row = el("div", "day" + (i < todayIdx ? " past" : "") + (i === todayIdx ? " today" : ""));
       row.appendChild(el("span", "dname", dayName(iso, i, todayIdx)));
+      var ic = svgEl("svg", { "class": "dicon", viewBox: "0 0 24 26", role: "img", "aria-label": cond(d.weather_code[i]) });
+      ic.innerHTML = "<title>" + cond(d.weather_code[i]) + "</title>" + skyIconSvg(d.weather_code[i], 1);
+      row.appendChild(ic);
       var rain = d.precipitation_sum[i] || 0;
       var cc = el("span", "dcond");
       cc.appendChild(el("span", null, cond(d.weather_code[i])));
