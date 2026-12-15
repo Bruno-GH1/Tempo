@@ -194,6 +194,26 @@ h1 { color: var(--onsky); font-family: var(--font-display); font-weight: 700; fo
 .day .lo { text-align: right; color: var(--cool); }
 .day .hi { color: var(--warm); }
 .dayspanel .days { flex: 1 1 auto; }
+.day.clickable { cursor: pointer; border-radius: 8px; transition: background .15s; }
+.day.clickable:hover, .day.clickable:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); outline: none; }
+.dayhint { margin: 0 0 4px; font-size: 0.78rem; color: var(--muted); }
+.sheet { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(8, 18, 26, 0.5); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.sheet[hidden] { display: none; }
+.sheetcard { position: relative; width: min(480px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--panel-solid); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3); outline: none; }
+.sheetclose { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); font-size: 1.3rem; line-height: 1; color: var(--ink); }
+.sheethead { display: flex; align-items: center; gap: 12px; padding-right: 40px; }
+.sheeticon { width: 52px; height: 52px; flex: none; }
+.sheethead h3 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; }
+.sheethead h3::first-letter { text-transform: uppercase; }
+.sheethead p { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+.periods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.period { border: 1px solid var(--line); border-radius: 10px; padding: 8px 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.period .pl { font-family: var(--font-data); font-size: 0.64rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.period svg { width: 30px; height: 30px; display: block; margin: 4px auto; }
+.period .pt { font-weight: 600; }
+.period .pr { font-size: 0.72rem; color: var(--rain); }
+.sheetfacts { margin-top: 16px; }
+@media (max-width: 600px) { .sheet { align-items: flex-end; padding: 0; } .sheetcard { width: 100%; border-radius: 18px 18px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); } }
 .track { position: relative; height: 6px; border-radius: 3px; background: var(--line); }
 .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, var(--cool), var(--warm)); }
 .day.past .fill { opacity: 0.55; }
@@ -375,6 +395,7 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
       <p class="label">Ontem e os próximos 7 dias</p>
       <p class="label" id="range-note"></p>
     </div>
+    <p class="dayhint">Toca num dia para ver o detalhe</p>
     <div class="days" id="days"></div>
   </section>
   </div>
@@ -382,6 +403,17 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
   <div class="status"><span id="updated">Ainda não foi carregado</span><span>Dados da Open-Meteo</span></div>
 </div>
 
+<div class="sheet" id="daysheet" hidden>
+  <div class="sheetcard" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+    <button type="button" class="sheetclose" id="sheet-close" aria-label="Fechar">&times;</button>
+    <div class="sheethead">
+      <svg class="sheeticon" id="sheet-icon" viewBox="0 0 24 26" aria-hidden="true"></svg>
+      <div><h3 id="sheet-title"></h3><p id="sheet-sub"></p></div>
+    </div>
+    <div class="periods" id="sheet-periods"></div>
+    <dl class="facts sheetfacts" id="sheet-facts"></dl>
+  </div>
+</div>
 <script>
 (function () {
   "use strict";
@@ -432,8 +464,9 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
     return "https://api.open-meteo.com/v1/forecast" +
       "?latitude=" + p.lat + "&longitude=" + p.lon +
       "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day" +
-      "&hourly=temperature_2m,precipitation_probability,precipitation,wind_gusts_10m,weather_code,is_day" +
+      "&hourly=temperature_2m,precipitation_probability,precipitation,wind_gusts_10m,weather_code,is_day,relative_humidity_2m,pressure_msl,cloud_cover" +
       "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,uv_index_max,sunrise,sunset" +
+      ",apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_hours,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunshine_duration" +
       "&past_days=1&forecast_days=8&timezone=auto" +
       "&temperature_unit=" + (imp ? "fahrenheit" : "celsius") +
       "&wind_speed_unit=" + (imp ? "mph" : "kmh") +
@@ -953,6 +986,95 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
     return d.toLocaleDateString("pt-PT", { weekday: "short", day: "numeric" });
   }
 
+  /* ---------- detail window for one day ---------- */
+  var sheetOpener = null;
+  function nz(v) { return v !== null && v !== undefined && !isNaN(v); }
+  function dayDetail(i) {
+    var D = state.data, d = D.daily, h = D.hourly, iso = d.time[i];
+    var todayIdx = d.time.indexOf(D.current.time.slice(0, 10));
+    var imp = state.units === "imperial";
+    var dt = new Date(iso + "T12:00:00");
+    var long = dt.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" });
+    var nm = dayName(iso, i, todayIdx);
+    var title = (nm === "Ontem" || nm === "Hoje" || nm === "Amanhã") ? nm + " · " + long : long;
+    $("sheet-title").textContent = title;
+    $("sheet-sub").textContent = cond(d.weather_code[i]);
+    $("sheet-icon").innerHTML = skyIconSvg(d.weather_code[i], 1);
+
+    /* four parts of the day, read from the hourly forecast */
+    var pbox = $("sheet-periods");
+    pbox.textContent = "";
+    [[3, "Madrugada"], [9, "Manhã"], [15, "Tarde"], [21, "Noite"]].forEach(function (pr) {
+      var k = h.time.indexOf(iso + "T" + (pr[0] < 10 ? "0" : "") + pr[0] + ":00");
+      if (k < 0) return;
+      var c = el("div", "period");
+      c.appendChild(el("div", "pl", pr[1]));
+      var sv = svgEl("svg", { viewBox: "0 0 24 26", "aria-hidden": "true" });
+      sv.innerHTML = skyIconSvg(h.weather_code ? h.weather_code[k] : d.weather_code[i], h.is_day ? h.is_day[k] !== 0 : pr[0] > 6 && pr[0] < 19);
+      c.appendChild(sv);
+      c.appendChild(el("div", "pt", round(h.temperature_2m[k]) + "°"));
+      if (nz(h.precipitation_probability && h.precipitation_probability[k])) c.appendChild(el("div", "pr", round(h.precipitation_probability[k]) + "% chuva"));
+      pbox.appendChild(c);
+    });
+
+    /* day averages from the hourly values (the daily forecast has no humidity or pressure) */
+    var idx = [];
+    h.time.forEach(function (t, k) { if (t.slice(0, 10) === iso) idx.push(k); });
+    function avg(arr) {
+      if (!arr) return null;
+      var v = idx.map(function (k) { return arr[k]; }).filter(nz);
+      return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null;
+    }
+    var hum = avg(h.relative_humidity_2m), press = avg(h.pressure_msl), cloud = avg(h.cloud_cover);
+    var gv = function (k) { return d[k] ? d[k][i] : null; };
+    var u = tempUnit();
+    var rows = [];
+    rows.push(["Temperatura", round(d.temperature_2m_min[i]) + "° – " + round(d.temperature_2m_max[i]) + u,
+      nz(gv("apparent_temperature_max")) ? "Sensação " + round(gv("apparent_temperature_min")) + "° – " + round(gv("apparent_temperature_max")) + "°" : ""]);
+    var mm = gv("precipitation_sum") || 0;
+    var rainSmall = [];
+    rainSmall.push(imp ? mm.toFixed(2) + " in" : mm.toFixed(1) + " mm");
+    if (nz(gv("precipitation_hours"))) rainSmall.push(gv("precipitation_hours") + " h com chuva");
+    rows.push(["Probabilidade de chuva", nz(gv("precipitation_probability_max")) ? round(gv("precipitation_probability_max")) + "%" : "--", rainSmall.join(" · ")]);
+    rows.push(["Vento", nz(gv("wind_speed_10m_max")) ? "até " + round(gv("wind_speed_10m_max")) + " " + windUnit() + (nz(gv("wind_direction_10m_dominant")) ? " " + COMPASS[Math.round(gv("wind_direction_10m_dominant") / 45) % 8] : "") : "--",
+      nz(gv("wind_gusts_10m_max")) ? "Rajadas até " + round(gv("wind_gusts_10m_max")) + " " + windUnit() : ""]);
+    rows.push(["Humidade média", hum === null ? "--" : round(hum) + "%"]);
+    rows.push(["Pressão média", press === null ? "--" : round(press) + " hPa"]);
+    rows.push(["Nebulosidade média", cloud === null ? "--" : round(cloud) + "%"]);
+    var sun = gv("sunshine_duration");
+    rows.push(["Sol", nz(sun) ? Math.floor(sun / 3600) + " h " + ("0" + Math.round((sun % 3600) / 60)).slice(-2) + " min" : "--", "de sol direto"]);
+    rows.push(["Índice UV máximo", nz(gv("uv_index_max")) ? gv("uv_index_max").toFixed(1) : "--"]);
+    rows.push(["Nascer / pôr do sol", d.sunrise[i].slice(11, 16) + " – " + d.sunset[i].slice(11, 16)]);
+    var f = $("sheet-facts");
+    f.textContent = "";
+    rows.forEach(function (it) {
+      var w = el("div");
+      w.appendChild(el("dt", null, it[0]));
+      var dd = el("dd", null, it[1]);
+      if (it[2]) dd.appendChild(el("small", null, it[2]));
+      w.appendChild(dd);
+      f.appendChild(w);
+    });
+  }
+  function openDay(i, opener) {
+    if (!state.data) return;
+    dayDetail(i);
+    sheetOpener = opener || null;
+    $("daysheet").hidden = false;
+    document.documentElement.style.overflow = "hidden";
+    $("daysheet").querySelector(".sheetcard").scrollTop = 0;
+    $("daysheet").querySelector(".sheetcard").focus();
+  }
+  function closeDay() {
+    if ($("daysheet").hidden) return;
+    $("daysheet").hidden = true;
+    document.documentElement.style.overflow = "";
+    if (sheetOpener && sheetOpener.focus) { try { sheetOpener.focus(); } catch (e) {} }
+  }
+  $("sheet-close").addEventListener("click", closeDay);
+  $("daysheet").addEventListener("click", function (ev) { if (ev.target === $("daysheet")) closeDay(); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeDay(); });
+
   function renderDays() {
     var d = state.data.daily;
     var todayIdx = d.time.indexOf(state.data.current.time.slice(0, 10));
@@ -964,7 +1086,14 @@ body[data-sky="fog"] .cloud:nth-child(n+3) { display: none; }
     var box = $("days");
     box.textContent = "";
     d.time.forEach(function (iso, i) {
-      var row = el("div", "day" + (i < todayIdx ? " past" : "") + (i === todayIdx ? " today" : ""));
+      var row = el("div", "day clickable" + (i < todayIdx ? " past" : "") + (i === todayIdx ? " today" : ""));
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.setAttribute("aria-label", "Ver detalhe de " + dayName(iso, i, todayIdx));
+      (function (idx) {
+        row.addEventListener("click", function () { openDay(idx, row); });
+        row.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openDay(idx, row); } });
+      })(i);
       row.appendChild(el("span", "dname", dayName(iso, i, todayIdx)));
       var ic = svgEl("svg", { "class": "dicon", viewBox: "0 0 24 26", role: "img", "aria-label": cond(d.weather_code[i]) });
       ic.innerHTML = "<title>" + cond(d.weather_code[i]) + "</title>" + skyIconSvg(d.weather_code[i], 1);
